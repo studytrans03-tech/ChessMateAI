@@ -249,7 +249,7 @@ class MainActivity : Activity() {
         content.addView(fenInput)
         content.addView(loadFen)
         content.addView(TextView(this).apply {
-            text = "Board editor: tap a piece, then an empty square. Tap a piece again to select another. This editor does not yet validate legal chess moves."
+            text = "Board editor: tap a piece, then its destination square. Captures and undo are supported. Legal chess rules are not yet enforced."
             textSize = 12f
             setTextColor(Color.DKGRAY)
             setPadding(4, 12, 4, 8)
@@ -515,6 +515,7 @@ class MainActivity : Activity() {
                         else -> "Evaluation unavailable"
                     }
                     val line = info?.pv?.take(8)?.joinToString(" ") ?: answer.bestMove
+                    val likelyReply = info?.pv?.getOrNull(1) ?: "Not available"
                     val hasBoardMove = answer.bestMove.length >= 4 &&
                         answer.bestMove[0] in 'a'..'h' && answer.bestMove[2] in 'a'..'h' &&
                         answer.bestMove[1] in '1'..'8' && answer.bestMove[3] in '1'..'8'
@@ -528,6 +529,7 @@ class MainActivity : Activity() {
                         answer.bestMove.substring(0, 2) + " → " + answer.bestMove.substring(2, 4)
                     } else answer.bestMove
                     analysisOutput.text = "Best move: " + arrow + "\n" + scoreText +
+                        "\nLikely opponent reply: " + likelyReply +
                         "\nLine: " + line + "\nDepth: " + (info?.depth ?: depth)
                     status.text = "Stockfish analysis complete."
                 }.onFailure { error ->
