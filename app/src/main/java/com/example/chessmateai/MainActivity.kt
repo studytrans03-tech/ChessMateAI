@@ -389,12 +389,15 @@ class MainActivity : Activity() {
                         else -> "Evaluation unavailable"
                     }
                     val line = info?.pv?.take(8)?.joinToString(" ") ?: answer.bestMove
-                    if (answer.bestMove.length >= 4) {
+                    val hasBoardMove = answer.bestMove.length >= 4 &&
+                        answer.bestMove[0] in 'a'..'h' && answer.bestMove[2] in 'a'..'h' &&
+                        answer.bestMove[1] in '1'..'8' && answer.bestMove[3] in '1'..'8'
+                    if (hasBoardMove) {
                         bestMoveFrom = (8 - answer.bestMove[1].digitToInt()) to (answer.bestMove[0] - 'a')
                         bestMoveTo = (8 - answer.bestMove[3].digitToInt()) to (answer.bestMove[2] - 'a')
                         renderBoard()
                     }
-                    val arrow = if (answer.bestMove.length >= 4) {
+                    val arrow = if (hasBoardMove) {
                         answer.bestMove.substring(0, 2) + " → " + answer.bestMove.substring(2, 4)
                     } else answer.bestMove
                     analysisOutput.text = "Best move: " + arrow + "\n" + scoreText +
