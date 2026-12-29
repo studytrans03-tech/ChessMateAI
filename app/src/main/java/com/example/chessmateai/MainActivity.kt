@@ -30,6 +30,8 @@ class MainActivity : Activity() {
     private val board = Array(8) { CharArray(8) }
     private val squares = Array(8) { arrayOfNulls<Button>(8) }
     private var selected: Pair<Int, Int>? = null
+    private var bestMoveFrom: Pair<Int, Int>? = null
+    private var bestMoveTo: Pair<Int, Int>? = null
     private var whiteToMove = true
     private val moveHistory = mutableListOf<String>()
     private val boardSnapshots = mutableListOf<Array<CharArray>>()
@@ -314,7 +316,15 @@ class MainActivity : Activity() {
             b.text = pieceGlyph(board[r][c])
             val base = if ((r + c) % 2 == 0) light else dark
             val chosen = selected?.let { it.first == r && it.second == c } == true
-            b.backgroundTintList = ColorStateList.valueOf(if (chosen) Color.rgb(245, 205, 66) else base)
+            val fromHint = bestMoveFrom?.let { it.first == r && it.second == c } == true
+            val toHint = bestMoveTo?.let { it.first == r && it.second == c } == true
+            val tint = when {
+                chosen -> Color.rgb(245, 205, 66)
+                fromHint -> Color.rgb(105, 170, 235)
+                toHint -> Color.rgb(105, 205, 135)
+                else -> base
+            }
+            b.backgroundTintList = ColorStateList.valueOf(tint)
             b.setTextColor(if (board[r][c].isUpperCase()) Color.WHITE else Color.BLACK)
         }
     }
@@ -379,8 +389,16 @@ class MainActivity : Activity() {
                         else -> "Evaluation unavailable"
                     }
                     val line = info?.pv?.take(8)?.joinToString(" ") ?: answer.bestMove
-                    analysisOutput.text = "Best move: " + answer.bestMove + "\n" + scoreText +
-                        "\nLine: " + line + "\nDepth: " + (info?.depth ?: 12)
+                    if (answer.bestMove.length >= 4) {
+                        bestMoveFrom = (8 - answer.bestMove[1].digitToInt()) to (answer.bestMove[0] - 'a')
+                        bestMoveTo = (8 - answer.bestMove[3].digitToInt()) to (answer.bestMove[2] - 'a')
+                        renderBoard()
+                    }
+                    val arrow = if (answer.bestMove.length >= 4) {
+                        answer.bestMove.substring(0, 2) + " → " + answer.bestMove.substring(2, 4)
+                    } else answer.bestMove
+                    analysisOutput.text = "Best move: " + arrow + "\n" + scoreText +
+                        "\nLine: " + line + "\nDepth: " + (info?.depth ?: depth)
                     status.text = "Stockfish analysis complete."
                 }.onFailure { error ->
                     analysisOutput.text = "Analysis error: " + (error.message ?: "Unknown error")
