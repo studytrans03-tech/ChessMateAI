@@ -5,6 +5,7 @@ plugins {
 
 dependencies {
     implementation("fr.axl-lvy:stockfish-multiplatform-lite:0.1.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2")
 }
 android {
     namespace = "com.example.chessmateai"
