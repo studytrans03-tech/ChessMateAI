@@ -410,7 +410,7 @@ class MainActivity : Activity() {
     }
 
     private fun updateCastlingRights(piece: Char, from: String, captured: Char, to: String) {
-        val rights = castlingRights.toMutableSet()
+        val rights = castlingRights.toCharArray().toMutableSet()
         when (piece) {
             'K' -> { rights.remove('K'); rights.remove('Q') }
             'k' -> { rights.remove('k'); rights.remove('q') }
