@@ -2,76 +2,319 @@ package com.example.chessmateai
 
 import android.Manifest
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
+import android.graphics.Color
 import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
+import android.view.View
 import android.widget.Button
+import android.widget.EditText
+import android.widget.GridLayout
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 
 class MainActivity : Activity() {
     private val captureRequestCode = 1001
     private val notificationRequestCode = 1002
+    private val board = Array(8) { CharArray(8) }
+    private val squares = Array(8) { arrayOfNulls<Button>(8) }
+    private var selected: Pair<Int, Int>? = null
+    private var whiteToMove = true
     private lateinit var status: TextView
+    private lateinit var fenInput: EditText
+    private lateinit var fenOutput: TextView
+    private lateinit var boardGrid: GridLayout
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        status = TextView(this).apply {
-            text = "ChessMate AI\\n\\nMilestone 1: screen capture test"
-            textSize = 22f
-            gravity = Gravity.CENTER
-            setPadding(24, 32, 24, 32)
+        setStartingPosition()
+        buildScreen()
+        renderBoard()
+        refreshFen()
+    }
+
+    private fun buildScreen() {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(14, 12, 14, 18)
+            setBackgroundColor(Color.rgb(247, 247, 243))
         }
-        val start = Button(this).apply {
+        val scroll = ScrollView(this)
+        val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val heading = TextView(this).apply {
+            text = "♟ ChessMate AI"
+            textSize = 27f
+            setTextColor(Color.rgb(25, 45, 40))
+            gravity = Gravity.CENTER
+            setPadding(0, 8, 0, 4)
+        }
+        status = TextView(this).apply {
+            text = "Offline board editor • Analysis & practice"
+            textSize = 13f
+            gravity = Gravity.CENTER
+            setTextColor(Color.DKGRAY)
+            setPadding(0, 0, 0, 12)
+        }
+        boardGrid = GridLayout(this).apply {
+            rowCount = 8
+            columnCount = 8
+            useDefaultMargins = false
+            alignmentMode = GridLayout.ALIGN_BOUNDS
+        }
+        val boardWrap = LinearLayout(this).apply {
+            gravity = Gravity.CENTER
+            addView(boardGrid, LinearLayout.LayoutParams(
+                (resources.displayMetrics.widthPixels - 36).coerceAtMost(720),
+                (resources.displayMetrics.widthPixels - 36).coerceAtMost(720)))
+        }
+        for (r in 0..7) for (c in 0..7) {
+            val cell = Button(this).apply {
+                textSize = 25f
+                minWidth = 0
+                minimumWidth = 0
+                minHeight = 0
+                minimumHeight = 0
+                setPadding(0, 0, 0, 0)
+                isAllCaps = false
+                setOnClickListener { onSquareTap(r, c) }
+            }
+            squares[r][c] = cell
+            boardGrid.addView(cell, GridLayout.LayoutParams(
+                GridLayout.spec(r, 1f), GridLayout.spec(c, 1f)).apply {
+                width = 0
+                height = 0
+            })
+        }
+        val turnRow = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            orientation = LinearLayout.HORIZONTAL
+        }
+        val turnButton = Button(this).apply {
+            text = "Side to move: White"
+            setOnClickListener {
+                whiteToMove = !whiteToMove
+                text = if (whiteToMove) "Side to move: White" else "Side to move: Black"
+                refreshFen()
+            }
+        }
+        turnRow.addView(turnButton, LinearLayout.LayoutParams(0, -2, 1f))
+        val reset = Button(this).apply {
+            text = "New game"
+            setOnClickListener {
+                setStartingPosition()
+                selected = null
+                whiteToMove = true
+                turnButton.text = "Side to move: White"
+                renderBoard()
+                refreshFen()
+                status.text = "Starting chess position loaded."
+            }
+        }
+        turnRow.addView(reset)
+        fenInput = EditText(this).apply {
+            textSize = 12f
+            singleLine = false
+            minLines = 2
+            hint = "Paste FEN position here"
+            setTextColor(Color.BLACK)
+        }
+        val loadFen = Button(this).apply {
+            text = "Load FEN"
+            setOnClickListener {
+                val ok = loadFen(fenInput.text.toString().trim())
+                status.text = if (ok) "FEN loaded. Tap a piece, then its destination to edit the position." else "Invalid FEN. Please check the 8 rows and piece letters."
+            }
+        }
+        fenOutput = TextView(this).apply {
+            textSize = 12f
+            setTextColor(Color.rgb(40, 55, 50))
+            setPadding(4, 8, 4, 8)
+        }
+        val copyFen = Button(this).apply {
+            text = "Copy current FEN"
+            setOnClickListener {
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newPlainText("Chess FEN", currentFen()))
+                status.text = "FEN copied to clipboard."
+            }
+        }
+        val captureRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val startCapture = Button(this).apply {
             text = "Start screen capture"
             setOnClickListener { requestNotificationPermissionThenCapture() }
         }
-        val stop = Button(this).apply {
+        val stopCapture = Button(this).apply {
             text = "Stop capture"
             setOnClickListener {
                 stopService(Intent(this@MainActivity, ScreenCaptureService::class.java))
-                status.text = "ChessMate AI\\n\\nCapture stopped."
+                status.text = "Screen capture stopped."
             }
         }
-        setContentView(LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(24, 24, 24, 24)
-            addView(status)
-            addView(start)
-            addView(stop)
+        captureRow.addView(startCapture, LinearLayout.LayoutParams(0, -2, 1f))
+        captureRow.addView(stopCapture, LinearLayout.LayoutParams(0, -2, 1f))
+        content.addView(heading)
+        content.addView(status)
+        content.addView(boardWrap)
+        content.addView(turnRow)
+        content.addView(TextView(this).apply {
+            text = "Position (FEN)"
+            textSize = 16f
+            setTextColor(Color.BLACK)
+            setPadding(4, 12, 4, 0)
         })
+        content.addView(fenOutput)
+        content.addView(copyFen)
+        content.addView(fenInput)
+        content.addView(loadFen)
+        content.addView(TextView(this).apply {
+            text = "Board editor: tap a piece, then an empty square. Tap a piece again to select another. This editor does not yet validate legal chess moves."
+            textSize = 12f
+            setTextColor(Color.DKGRAY)
+            setPadding(4, 12, 4, 8)
+        })
+        content.addView(captureRow)
+        scroll.addView(content)
+        root.addView(scroll)
+        setContentView(root)
+        turnButton.tag = "turn"
+    }
+
+    private fun setStartingPosition() {
+        val rows = arrayOf("rnbqkbnr", "pppppppp", "........", "........", "........", "........", "PPPPPPPP", "RNBQKBNR")
+        for (r in 0..7) for (c in 0..7) board[r][c] = if (rows[r][c] == '.') ' ' else rows[r][c]
+    }
+
+    private fun onSquareTap(r: Int, c: Int) {
+        val piece = board[r][c]
+        val prev = selected
+        if (prev == null) {
+            if (piece != ' ') {
+                selected = r to c
+                status.text = "Selected ${pieceName(piece)} at ${squareName(r, c)}. Choose destination."
+            } else status.text = "Select a piece first."
+        } else if (prev.first == r && prev.second == c) {
+            selected = null
+            status.text = "Selection cleared."
+        } else if (piece != ' ') {
+            selected = r to c
+            status.text = "Selected ${pieceName(piece)} at ${squareName(r, c)}."
+        } else {
+            board[r][c] = board[prev.first][prev.second]
+            board[prev.first][prev.second] = ' '
+            selected = null
+            whiteToMove = !whiteToMove
+            status.text = "Piece moved. Position updated."
+            val turn = findViewById<View>(android.R.id.content)
+            renderBoard()
+            refreshFen()
+            val turnButton = findButtonByTextPrefix("Side to move:")
+            turnButton?.text = if (whiteToMove) "Side to move: White" else "Side to move: Black"
+        }
+        renderBoard()
+    }
+
+    private fun findButtonByTextPrefix(prefix: String): Button? {
+        fun walk(v: View): Button? {
+            if (v is Button && v.text.toString().startsWith(prefix)) return v
+            if (v is android.view.ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i))?.let { return it }
+            return null
+        }
+        return walk(window.decorView)
+    }
+
+    private fun renderBoard() {
+        val light = Color.rgb(238, 238, 210)
+        val dark = Color.rgb(118, 150, 86)
+        for (r in 0..7) for (c in 0..7) {
+            val b = squares[r][c] ?: continue
+            b.text = pieceGlyph(board[r][c])
+            val base = if ((r + c) % 2 == 0) light else dark
+            val chosen = selected?.let { it.first == r && it.second == c } == true
+            b.backgroundTintList = ColorStateList.valueOf(if (chosen) Color.rgb(245, 205, 66) else base)
+            b.setTextColor(if (board[r][c].isUpperCase()) Color.WHITE else Color.BLACK)
+        }
+    }
+
+    private fun pieceGlyph(p: Char): String = when (p) {
+        'K' -> "♔"; 'Q' -> "♕"; 'R' -> "♖"; 'B' -> "♗"; 'N' -> "♘"; 'P' -> "♙"
+        'k' -> "♚"; 'q' -> "♛"; 'r' -> "♜"; 'b' -> "♝"; 'n' -> "♞"; 'p' -> "♟"
+        else -> ""
+    }
+    private fun pieceName(p: Char) = when (p.lowercaseChar()) {
+        'k' -> "King"; 'q' -> "Queen"; 'r' -> "Rook"; 'b' -> "Bishop"; 'n' -> "Knight"; else -> "Pawn"
+    }
+    private fun squareName(r: Int, c: Int) = "${'a' + c}${8 - r}"
+
+    private fun currentFen(): String {
+        val rows = (0..7).joinToString("/") { r ->
+            val out = StringBuilder()
+            var empty = 0
+            for (c in 0..7) {
+                val p = board[r][c]
+                if (p == ' ') empty++ else {
+                    if (empty > 0) { out.append(empty); empty = 0 }
+                    out.append(p)
+                }
+            }
+            if (empty > 0) out.append(empty)
+            out.toString()
+        }
+        return "$rows ${if (whiteToMove) "w" else "b"} - - 0 1"
+    }
+
+    private fun refreshFen() { fenOutput.text = currentFen() }
+
+    private fun loadFen(fen: String): Boolean {
+        val parts = fen.split(Regex("\\s+"))
+        if (parts.size < 2) return false
+        val rows = parts[0].split("/")
+        if (rows.size != 8 || parts[1] !in listOf("w", "b")) return false
+        val temp = Array(8) { CharArray(8) { ' ' } }
+        for (r in 0..7) {
+            var c = 0
+            for (ch in rows[r]) {
+                if (ch in '1'..'8') c += ch.digitToInt()
+                else if (ch in "KQRBNPkqrbnp" && c < 8) temp[r][c++] = ch
+                else return false
+                if (c > 8) return false
+            }
+            if (c != 8) return false
+        }
+        for (r in 0..7) for (c in 0..7) board[r][c] = temp[r][c]
+        whiteToMove = parts[1] == "w"
+        selected = null
+        renderBoard()
+        refreshFen()
+        findButtonByTextPrefix("Side to move:")?.text = if (whiteToMove) "Side to move: White" else "Side to move: Black"
+        return true
     }
 
     private fun requestNotificationPermissionThenCapture() {
-        if (Build.VERSION.SDK_INT >= 33 &&
-            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), notificationRequestCode)
             return
         }
         launchScreenCapturePermission()
     }
-
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == notificationRequestCode) {
-            if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-                launchScreenCapturePermission()
-            } else {
-                status.text = "ChessMate AI\\n\\nPlease allow notifications for the capture status, then tap Start screen capture again."
-            }
+            if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) launchScreenCapturePermission()
+            else status.text = "Allow notifications, then tap Start screen capture again."
         }
     }
-
     private fun launchScreenCapturePermission() {
         val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         startActivityForResult(manager.createScreenCaptureIntent(), captureRequestCode)
     }
-
     @Deprecated("Kept for broad Android compatibility")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
@@ -81,9 +324,7 @@ class MainActivity : Activity() {
                 putExtra(ScreenCaptureService.RESULT_DATA, data)
             }
             startForegroundService(service)
-            status.text = "ChessMate AI\\n\\nScreen capture permission accepted. Check the notification shade for the active capture notice."
-        } else if (requestCode == captureRequestCode) {
-            status.text = "ChessMate AI\\n\\nScreen capture was not started. Tap Start screen capture to try again."
-        }
+            status.text = "Screen capture is running. Board recognition is not connected yet."
+        } else if (requestCode == captureRequestCode) status.text = "Screen capture was cancelled."
     }
 }
