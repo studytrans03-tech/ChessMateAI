@@ -31,12 +31,16 @@ class MainActivity : Activity() {
     private val squares = Array(8) { arrayOfNulls<Button>(8) }
     private var selected: Pair<Int, Int>? = null
     private var whiteToMove = true
+    private val moveHistory = mutableListOf<String>()
+    private val boardSnapshots = mutableListOf<Array<CharArray>>()
+    private val turnSnapshots = mutableListOf<Boolean>()
     private lateinit var status: TextView
     private lateinit var fenInput: EditText
     private lateinit var fenOutput: TextView
     private lateinit var boardGrid: GridLayout
     private lateinit var analysisOutput: TextView
     private lateinit var analyzeButton: Button
+    private lateinit var historyOutput: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -116,6 +120,10 @@ class MainActivity : Activity() {
             setOnClickListener {
                 setStartingPosition()
                 selected = null
+                moveHistory.clear()
+                boardSnapshots.clear()
+                turnSnapshots.clear()
+                historyOutput.text = "No moves yet."
                 whiteToMove = true
                 turnButton.text = "Side to move: White"
                 renderBoard()
@@ -149,6 +157,16 @@ class MainActivity : Activity() {
                 cm.setPrimaryClip(ClipData.newPlainText("Chess FEN", currentFen()))
                 status.text = "FEN copied to clipboard."
             }
+        }
+        historyOutput = TextView(this).apply {
+            text = "No moves yet."
+            textSize = 13f
+            setTextColor(Color.DKGRAY)
+            setPadding(6, 8, 6, 8)
+        }
+        val undoButton = Button(this).apply {
+            text = "Undo last move"
+            setOnClickListener { undoLastMove() }
         }
         analysisOutput = TextView(this).apply {
             text = "Stockfish analysis will appear here."
@@ -188,6 +206,9 @@ class MainActivity : Activity() {
         content.addView(copyFen)
         content.addView(analyzeButton)
         content.addView(analysisOutput)
+        content.addView(undoButton)
+        content.addView(TextView(this).apply { text = "Move history"; textSize = 16f; setTextColor(Color.BLACK) })
+        content.addView(historyOutput)
         content.addView(fenInput)
         content.addView(loadFen)
         content.addView(TextView(this).apply {
@@ -208,6 +229,7 @@ class MainActivity : Activity() {
         for (r in 0..7) for (c in 0..7) board[r][c] = if (rows[r][c] == '.') ' ' else rows[r][c]
     }
 
+
     private fun onSquareTap(r: Int, c: Int) {
         val piece = board[r][c]
         val prev = selected
@@ -216,25 +238,57 @@ class MainActivity : Activity() {
                 selected = r to c
                 status.text = "Selected ${pieceName(piece)} at ${squareName(r, c)}. Choose destination."
             } else status.text = "Select a piece first."
-        } else if (prev.first == r && prev.second == c) {
+            renderBoard()
+            return
+        }
+        if (prev.first == r && prev.second == c) {
             selected = null
             status.text = "Selection cleared."
-        } else if (piece != ' ') {
+            renderBoard()
+            return
+        }
+        val movingPiece = board[prev.first][prev.second]
+        if (piece != ' ' && piece.isUpperCase() == movingPiece.isUpperCase()) {
             selected = r to c
             status.text = "Selected ${pieceName(piece)} at ${squareName(r, c)}."
-        } else {
-            board[r][c] = board[prev.first][prev.second]
-            board[prev.first][prev.second] = ' '
-            selected = null
-            whiteToMove = !whiteToMove
-            status.text = "Piece moved. Position updated."
-            val turn = findViewById<View>(android.R.id.content)
             renderBoard()
-            refreshFen()
-            val turnButton = findButtonByTextPrefix("Side to move:")
-            turnButton?.text = if (whiteToMove) "Side to move: White" else "Side to move: Black"
+            return
         }
+        boardSnapshots.add(Array(8) { row -> board[row].clone() })
+        turnSnapshots.add(whiteToMove)
+        moveHistory.add("${squareName(prev.first, prev.second)}-${squareName(r, c)}")
+        board[r][c] = movingPiece
+        board[prev.first][prev.second] = ' '
+        selected = null
+        whiteToMove = !whiteToMove
+        status.text = "Position updated. (Manual editor; legal move rules are not enforced.)"
         renderBoard()
+        refreshFen()
+        historyOutput.text = moveHistory.mapIndexed { index, move ->
+            "${index + 1}. $move"
+        }.joinToString("\n").ifEmpty { "No moves yet." }
+        findButtonByTextPrefix("Side to move:")?.text =
+            if (whiteToMove) "Side to move: White" else "Side to move: Black"
+    }
+
+    private fun undoLastMove() {
+        if (boardSnapshots.isEmpty()) {
+            status.text = "There is no move to undo."
+            return
+        }
+        val previous = boardSnapshots.removeAt(boardSnapshots.lastIndex)
+        for (r in 0..7) for (c in 0..7) board[r][c] = previous[r][c]
+        whiteToMove = turnSnapshots.removeAt(turnSnapshots.lastIndex)
+        moveHistory.removeAt(moveHistory.lastIndex)
+        selected = null
+        renderBoard()
+        refreshFen()
+        historyOutput.text = moveHistory.mapIndexed { index, move ->
+            "${index + 1}. $move"
+        }.joinToString("\n").ifEmpty { "No moves yet." }
+        findButtonByTextPrefix("Side to move:")?.text =
+            if (whiteToMove) "Side to move: White" else "Side to move: Black"
+        status.text = "Last manual move undone."
     }
 
     private fun findButtonByTextPrefix(prefix: String): Button? {
@@ -346,6 +400,10 @@ class MainActivity : Activity() {
         }
         for (r in 0..7) for (c in 0..7) board[r][c] = temp[r][c]
         whiteToMove = parts[1] == "w"
+        moveHistory.clear()
+        boardSnapshots.clear()
+        turnSnapshots.clear()
+        historyOutput.text = "No moves yet."
         selected = null
         renderBoard()
         refreshFen()
