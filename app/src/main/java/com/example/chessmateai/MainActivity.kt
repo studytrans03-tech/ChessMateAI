@@ -346,7 +346,18 @@ class MainActivity : Activity() {
             renderBoard()
             return
         }
-        val capturedPiece = board[r][c]
+        val toName = squareName(r, c)
+        if (!ChessRules.isLegalMove(board, prev.first, prev.second, r, c,
+                whiteToMove, castlingRights, enPassantTarget)) {
+            status.text = "Illegal move. Check piece movement, king safety, and whose turn it is."
+            selected = null
+            renderBoard()
+            return
+        }
+        var capturedPiece = board[r][c]
+        val isEnPassant = movingPiece.lowercaseChar() == 'p' &&
+            prev.second != c && capturedPiece == ' ' && enPassantTarget == toName
+        if (isEnPassant) capturedPiece = board[if (whiteToMove) r + 1 else r - 1][c]
         castlingSnapshots.add(castlingRights)
         enPassantSnapshots.add(enPassantTarget)
         halfmoveSnapshots.add(halfmoveClock)
@@ -354,7 +365,6 @@ class MainActivity : Activity() {
         boardSnapshots.add(Array(8) { row -> board[row].clone() })
         turnSnapshots.add(whiteToMove)
         val fromName = squareName(prev.first, prev.second)
-        val toName = squareName(r, c)
         moveHistory.add("$fromName-$toName")
         updateCastlingRights(movingPiece, fromName, capturedPiece, toName)
         enPassantTarget = "-"
@@ -365,6 +375,16 @@ class MainActivity : Activity() {
         if (!whiteToMove) fullmoveNumber++
         board[r][c] = movingPiece
         board[prev.first][prev.second] = ' '
+        if (isEnPassant) board[if (whiteToMove) r + 1 else r - 1][c] = ' '
+        if (movingPiece.lowercaseChar() == 'k' && kotlin.math.abs(c - prev.second) == 2) {
+            if (c == 6) {
+                board[r][5] = board[r][7]
+                board[r][7] = ' '
+            } else {
+                board[r][3] = board[r][0]
+                board[r][0] = ' '
+            }
+        }
         if (movingPiece == 'P' && r == 0) board[r][c] = 'Q'
         if (movingPiece == 'p' && r == 7) board[r][c] = 'q'
         selected = null
