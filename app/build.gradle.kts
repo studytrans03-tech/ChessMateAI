@@ -4,11 +4,11 @@ plugins {
 }
 
 dependencies {
-    implementation("fr.axl-lvy:stockfish-multiplatform-lite:0.2.0")
+    implementation("fr.axl-lvy:stockfish-multiplatform-lite:0.1.0")
 }
 android {
     namespace = "com.example.chessmateai"
-    compileSdk = 35
+    compileSdk = 36
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
