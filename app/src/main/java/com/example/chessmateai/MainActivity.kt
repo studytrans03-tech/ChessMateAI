@@ -121,7 +121,6 @@ class MainActivity : Activity() {
         turnRow.addView(reset)
         fenInput = EditText(this).apply {
             textSize = 12f
-            singleLine = false
             minLines = 2
             hint = "Paste FEN position here"
             setTextColor(Color.BLACK)
