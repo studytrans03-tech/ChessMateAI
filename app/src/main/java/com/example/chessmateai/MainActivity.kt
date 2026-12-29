@@ -33,6 +33,14 @@ class MainActivity : Activity() {
     private var bestMoveFrom: Pair<Int, Int>? = null
     private var bestMoveTo: Pair<Int, Int>? = null
     private var whiteToMove = true
+    private var castlingRights = "KQkq"
+    private var enPassantTarget = "-"
+    private var halfmoveClock = 0
+    private var fullmoveNumber = 1
+    private val castlingSnapshots = mutableListOf<String>()
+    private val enPassantSnapshots = mutableListOf<String>()
+    private val halfmoveSnapshots = mutableListOf<Int>()
+    private val fullmoveSnapshots = mutableListOf<Int>()
     private val moveHistory = mutableListOf<String>()
     private val boardSnapshots = mutableListOf<Array<CharArray>>()
     private val turnSnapshots = mutableListOf<Boolean>()
@@ -126,6 +134,14 @@ class MainActivity : Activity() {
                 moveHistory.clear()
                 boardSnapshots.clear()
                 turnSnapshots.clear()
+                castlingRights = "KQkq"
+                enPassantTarget = "-"
+                halfmoveClock = 0
+                fullmoveNumber = 1
+                castlingSnapshots.clear()
+                enPassantSnapshots.clear()
+                halfmoveSnapshots.clear()
+                fullmoveSnapshots.clear()
                 historyOutput.text = "No moves yet."
                 whiteToMove = true
                 turnButton.text = "Side to move: White"
@@ -262,11 +278,27 @@ class MainActivity : Activity() {
             renderBoard()
             return
         }
+        val capturedPiece = board[r][c]
+        castlingSnapshots.add(castlingRights)
+        enPassantSnapshots.add(enPassantTarget)
+        halfmoveSnapshots.add(halfmoveClock)
+        fullmoveSnapshots.add(fullmoveNumber)
         boardSnapshots.add(Array(8) { row -> board[row].clone() })
         turnSnapshots.add(whiteToMove)
-        moveHistory.add("${squareName(prev.first, prev.second)}-${squareName(r, c)}")
+        val fromName = squareName(prev.first, prev.second)
+        val toName = squareName(r, c)
+        moveHistory.add("$fromName-$toName")
+        updateCastlingRights(movingPiece, fromName, capturedPiece, toName)
+        enPassantTarget = "-"
+        if (movingPiece.lowercaseChar() == 'p' && kotlin.math.abs(r - prev.first) == 2) {
+            enPassantTarget = squareName((r + prev.first) / 2, c)
+        }
+        halfmoveClock = if (movingPiece.lowercaseChar() == 'p' || capturedPiece != ' ') 0 else halfmoveClock + 1
+        if (!whiteToMove) fullmoveNumber++
         board[r][c] = movingPiece
         board[prev.first][prev.second] = ' '
+        if (movingPiece == 'P' && r == 0) board[r][c] = 'Q'
+        if (movingPiece == 'p' && r == 7) board[r][c] = 'q'
         selected = null
         whiteToMove = !whiteToMove
         status.text = "Position updated. (Manual editor; legal move rules are not enforced.)"
@@ -287,6 +319,10 @@ class MainActivity : Activity() {
         val previous = boardSnapshots.removeAt(boardSnapshots.lastIndex)
         for (r in 0..7) for (c in 0..7) board[r][c] = previous[r][c]
         whiteToMove = turnSnapshots.removeAt(turnSnapshots.lastIndex)
+        castlingRights = castlingSnapshots.removeAt(castlingSnapshots.lastIndex)
+        enPassantTarget = enPassantSnapshots.removeAt(enPassantSnapshots.lastIndex)
+        halfmoveClock = halfmoveSnapshots.removeAt(halfmoveSnapshots.lastIndex)
+        fullmoveNumber = fullmoveSnapshots.removeAt(fullmoveSnapshots.lastIndex)
         moveHistory.removeAt(moveHistory.lastIndex)
         selected = null
         renderBoard()
@@ -297,6 +333,22 @@ class MainActivity : Activity() {
         findButtonByTextPrefix("Side to move:")?.text =
             if (whiteToMove) "Side to move: White" else "Side to move: Black"
         status.text = "Last manual move undone."
+    }
+
+    private fun updateCastlingRights(piece: Char, from: String, captured: Char, to: String) {
+        val rights = castlingRights.toMutableSet()
+        when (piece) {
+            'K' -> { rights.remove('K'); rights.remove('Q') }
+            'k' -> { rights.remove('k'); rights.remove('q') }
+            'R' -> if (from == "a1") rights.remove('Q') else if (from == "h1") rights.remove('K')
+            'r' -> if (from == "a8") rights.remove('q') else if (from == "h8") rights.remove('k')
+        }
+        if (captured == 'R') {
+            if (to == "a1") rights.remove('Q') else if (to == "h1") rights.remove('K')
+        } else if (captured == 'r') {
+            if (to == "a8") rights.remove('q') else if (to == "h8") rights.remove('k')
+        }
+        castlingRights = listOf('K', 'Q', 'k', 'q').filter { it in rights }.joinToString("").ifEmpty { "-" }
     }
 
     private fun findButtonByTextPrefix(prefix: String): Button? {
@@ -353,7 +405,7 @@ class MainActivity : Activity() {
             if (empty > 0) out.append(empty)
             out.toString()
         }
-        return "$rows ${if (whiteToMove) "w" else "b"} - - 0 1"
+        return "$rows ${if (whiteToMove) "w" else "b"} $castlingRights $enPassantTarget $halfmoveClock $fullmoveNumber"
     }
 
     private fun refreshFen() { fenOutput.text = currentFen() }
@@ -429,9 +481,17 @@ class MainActivity : Activity() {
         }
         for (r in 0..7) for (c in 0..7) board[r][c] = temp[r][c]
         whiteToMove = parts[1] == "w"
+        castlingRights = if (parts.size >= 3 && parts[2] != "-") parts[2] else "-"
+        enPassantTarget = if (parts.size >= 4) parts[3] else "-"
+        halfmoveClock = if (parts.size >= 5) parts[4].toIntOrNull() ?: 0 else 0
+        fullmoveNumber = if (parts.size >= 6) parts[5].toIntOrNull() ?: 1 else 1
         moveHistory.clear()
         boardSnapshots.clear()
         turnSnapshots.clear()
+        castlingSnapshots.clear()
+        enPassantSnapshots.clear()
+        halfmoveSnapshots.clear()
+        fullmoveSnapshots.clear()
         historyOutput.text = "No moves yet."
         selected = null
         renderBoard()
