@@ -9,6 +9,10 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.graphics.Color
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.widget.FrameLayout
 import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.Bundle
@@ -48,6 +52,7 @@ class MainActivity : Activity() {
     private lateinit var fenInput: EditText
     private lateinit var fenOutput: TextView
     private lateinit var boardGrid: GridLayout
+    private lateinit var arrowOverlay: MoveArrowView
     private lateinit var analysisOutput: TextView
     private lateinit var analyzeButton: Button
     private lateinit var mateButton: Button
@@ -89,11 +94,16 @@ class MainActivity : Activity() {
             useDefaultMargins = false
             alignmentMode = GridLayout.ALIGN_BOUNDS
         }
+        val boardSize = (resources.displayMetrics.widthPixels - 36).coerceAtMost(720)
+        val boardFrame = FrameLayout(this)
+        boardFrame.addView(boardGrid, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        arrowOverlay = MoveArrowView(this)
+        boardFrame.addView(arrowOverlay, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         val boardWrap = LinearLayout(this).apply {
             gravity = Gravity.CENTER
-            addView(boardGrid, LinearLayout.LayoutParams(
-                (resources.displayMetrics.widthPixels - 36).coerceAtMost(720),
-                (resources.displayMetrics.widthPixels - 36).coerceAtMost(720)))
+            addView(boardFrame, LinearLayout.LayoutParams(boardSize, boardSize))
         }
         for (r in 0..7) for (c in 0..7) {
             val cell = Button(this).apply {
@@ -248,6 +258,61 @@ class MainActivity : Activity() {
         turnButton.tag = "turn"
     }
 
+    private inner class MoveArrowView(context: Context) : View(context) {
+        private var fromSquare: Pair<Int, Int>? = null
+        private var toSquare: Pair<Int, Int>? = null
+        private val arrowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(35, 95, 220)
+            alpha = 205
+            style = Paint.Style.STROKE
+            strokeWidth = 7f
+            strokeCap = Paint.Cap.ROUND
+        }
+        private val headPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(35, 95, 220)
+            alpha = 205
+            style = Paint.Style.FILL
+        }
+
+        fun setMove(from: Pair<Int, Int>, to: Pair<Int, Int>) {
+            fromSquare = from
+            toSquare = to
+            invalidate()
+        }
+
+        fun clearMove() {
+            fromSquare = null
+            toSquare = null
+            invalidate()
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val from = fromSquare ?: return
+            val to = toSquare ?: return
+            val cellW = width / 8f
+            val cellH = height / 8f
+            val sx = (from.second + 0.5f) * cellW
+            val sy = (from.first + 0.5f) * cellH
+            val ex = (to.second + 0.5f) * cellW
+            val ey = (to.first + 0.5f) * cellH
+            canvas.drawLine(sx, sy, ex, ey, arrowPaint)
+            val angle = kotlin.math.atan2((ey - sy).toDouble(), (ex - sx).toDouble())
+            val head = 22f
+            val leftX = ex - head * kotlin.math.cos(angle - Math.PI / 6).toFloat()
+            val leftY = ey - head * kotlin.math.sin(angle - Math.PI / 6).toFloat()
+            val rightX = ex - head * kotlin.math.cos(angle + Math.PI / 6).toFloat()
+            val rightY = ey - head * kotlin.math.sin(angle + Math.PI / 6).toFloat()
+            val path = Path().apply {
+                moveTo(ex, ey)
+                lineTo(leftX, leftY)
+                lineTo(rightX, rightY)
+                close()
+            }
+            canvas.drawPath(path, headPaint)
+        }
+    }
+
     private fun setStartingPosition() {
         val rows = arrayOf("rnbqkbnr", "pppppppp", "........", "........", "........", "........", "PPPPPPPP", "RNBQKBNR")
         for (r in 0..7) for (c in 0..7) board[r][c] = if (rows[r][c] == '.') ' ' else rows[r][c]
@@ -300,6 +365,9 @@ class MainActivity : Activity() {
         if (movingPiece == 'P' && r == 0) board[r][c] = 'Q'
         if (movingPiece == 'p' && r == 7) board[r][c] = 'q'
         selected = null
+        bestMoveFrom = null
+        bestMoveTo = null
+        arrowOverlay.clearMove()
         whiteToMove = !whiteToMove
         status.text = "Position updated. (Manual editor; legal move rules are not enforced.)"
         renderBoard()
@@ -325,6 +393,9 @@ class MainActivity : Activity() {
         fullmoveNumber = fullmoveSnapshots.removeAt(fullmoveSnapshots.lastIndex)
         moveHistory.removeAt(moveHistory.lastIndex)
         selected = null
+        bestMoveFrom = null
+        bestMoveTo = null
+        arrowOverlay.clearMove()
         renderBoard()
         refreshFen()
         historyOutput.text = moveHistory.mapIndexed { index, move ->
@@ -447,6 +518,7 @@ class MainActivity : Activity() {
                     if (hasBoardMove) {
                         bestMoveFrom = (8 - answer.bestMove[1].digitToInt()) to (answer.bestMove[0] - 'a')
                         bestMoveTo = (8 - answer.bestMove[3].digitToInt()) to (answer.bestMove[2] - 'a')
+                        arrowOverlay.setMove(bestMoveFrom!!, bestMoveTo!!)
                         renderBoard()
                     }
                     val arrow = if (hasBoardMove) {
