@@ -20,6 +20,9 @@ import android.widget.GridLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import fr.axl_lvy.stockfish_multiplatform.getStockfish
+import fr.axl_lvy.stockfish_multiplatform.Score
+import kotlinx.coroutines.runBlocking
 
 class MainActivity : Activity() {
     private val captureRequestCode = 1001
@@ -32,6 +35,8 @@ class MainActivity : Activity() {
     private lateinit var fenInput: EditText
     private lateinit var fenOutput: TextView
     private lateinit var boardGrid: GridLayout
+    private lateinit var analysisOutput: TextView
+    private lateinit var analyzeButton: Button
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -145,6 +150,16 @@ class MainActivity : Activity() {
                 status.text = "FEN copied to clipboard."
             }
         }
+        analysisOutput = TextView(this).apply {
+            text = "Stockfish analysis will appear here."
+            textSize = 14f
+            setTextColor(Color.rgb(25, 45, 40))
+            setPadding(6, 10, 6, 10)
+        }
+        analyzeButton = Button(this).apply {
+            text = "Analyze position with Stockfish"
+            setOnClickListener { analyzeCurrentPosition() }
+        }
         val captureRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val startCapture = Button(this).apply {
             text = "Start screen capture"
@@ -171,6 +186,8 @@ class MainActivity : Activity() {
         })
         content.addView(fenOutput)
         content.addView(copyFen)
+        content.addView(analyzeButton)
+        content.addView(analysisOutput)
         content.addView(fenInput)
         content.addView(loadFen)
         content.addView(TextView(this).apply {
@@ -270,6 +287,46 @@ class MainActivity : Activity() {
     }
 
     private fun refreshFen() { fenOutput.text = currentFen() }
+
+    private fun analyzeCurrentPosition() {
+        val whiteKings = board.sumOf { row -> row.count { it == 'K' } }
+        val blackKings = board.sumOf { row -> row.count { it == 'k' } }
+        if (whiteKings != 1 || blackKings != 1) {
+            status.text = "Analysis needs exactly one White King and one Black King."
+            return
+        }
+        val fen = currentFen()
+        analyzeButton.isEnabled = false
+        analysisOutput.text = "Stockfish 18 is analyzing this position..."
+        status.text = "Offline analysis running. Please wait."
+        Thread {
+            val result = runCatching {
+                runBlocking {
+                    val engine = getStockfish()
+                    engine.setPosition(fen = fen)
+                    engine.search(depth = 12)
+                }
+            }
+            runOnUiThread {
+                analyzeButton.isEnabled = true
+                result.onSuccess { answer ->
+                    val info = answer.info.lastOrNull()
+                    val scoreText = when (val score = info?.score) {
+                        is Score.Cp -> "Evaluation: " + "%.2f".format(score.centipawns / 100.0)
+                        is Score.Mate -> "Forced mate in " + score.moves + " half-moves"
+                        else -> "Evaluation unavailable"
+                    }
+                    val line = info?.pv?.take(8)?.joinToString(" ") ?: answer.bestMove
+                    analysisOutput.text = "Best move: " + answer.bestMove + "\n" + scoreText +
+                        "\nLine: " + line + "\nDepth: " + (info?.depth ?: 12)
+                    status.text = "Stockfish analysis complete."
+                }.onFailure { error ->
+                    analysisOutput.text = "Analysis error: " + (error.message ?: "Unknown error")
+                    status.text = "Could not analyze this position."
+                }
+            }
+        }.start()
+    }
 
     private fun loadFen(fen: String): Boolean {
         val parts = fen.split(Regex("\\s+"))
