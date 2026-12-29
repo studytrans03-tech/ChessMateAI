@@ -40,6 +40,7 @@ class MainActivity : Activity() {
     private lateinit var boardGrid: GridLayout
     private lateinit var analysisOutput: TextView
     private lateinit var analyzeButton: Button
+    private lateinit var mateButton: Button
     private lateinit var historyOutput: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -176,7 +177,11 @@ class MainActivity : Activity() {
         }
         analyzeButton = Button(this).apply {
             text = "Analyze position with Stockfish"
-            setOnClickListener { analyzeCurrentPosition() }
+            setOnClickListener { analyzeCurrentPosition(12) }
+        }
+        mateButton = Button(this).apply {
+            text = "Search for quick mate"
+            setOnClickListener { analyzeCurrentPosition(18) }
         }
         val captureRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val startCapture = Button(this).apply {
@@ -205,6 +210,7 @@ class MainActivity : Activity() {
         content.addView(fenOutput)
         content.addView(copyFen)
         content.addView(analyzeButton)
+        content.addView(mateButton)
         content.addView(analysisOutput)
         content.addView(undoButton)
         content.addView(TextView(this).apply { text = "Move history"; textSize = 16f; setTextColor(Color.BLACK) })
@@ -342,7 +348,7 @@ class MainActivity : Activity() {
 
     private fun refreshFen() { fenOutput.text = currentFen() }
 
-    private fun analyzeCurrentPosition() {
+    private fun analyzeCurrentPosition(depth: Int) {
         val whiteKings = board.sumOf { row -> row.count { it == 'K' } }
         val blackKings = board.sumOf { row -> row.count { it == 'k' } }
         if (whiteKings != 1 || blackKings != 1) {
@@ -351,6 +357,7 @@ class MainActivity : Activity() {
         }
         val fen = currentFen()
         analyzeButton.isEnabled = false
+        mateButton.isEnabled = false
         analysisOutput.text = "Stockfish 18 is analyzing this position..."
         status.text = "Offline analysis running. Please wait."
         Thread {
@@ -358,11 +365,12 @@ class MainActivity : Activity() {
                 runBlocking {
                     val engine = getStockfish()
                     engine.setPosition(fen = fen)
-                    engine.search(depth = 12)
+                    engine.search(depth = depth)
                 }
             }
             runOnUiThread {
                 analyzeButton.isEnabled = true
+                mateButton.isEnabled = true
                 result.onSuccess { answer ->
                     val info = answer.info.lastOrNull()
                     val scoreText = when (val score = info?.score) {
