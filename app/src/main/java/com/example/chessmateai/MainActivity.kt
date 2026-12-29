@@ -141,6 +141,9 @@ class MainActivity : Activity() {
             setOnClickListener {
                 setStartingPosition()
                 selected = null
+                bestMoveFrom = null
+                bestMoveTo = null
+                arrowOverlay.clearMove()
                 moveHistory.clear()
                 boardSnapshots.clear()
                 turnSnapshots.clear()
@@ -566,6 +569,9 @@ class MainActivity : Activity() {
         fullmoveSnapshots.clear()
         historyOutput.text = "No moves yet."
         selected = null
+        bestMoveFrom = null
+        bestMoveTo = null
+        arrowOverlay.clearMove()
         renderBoard()
         refreshFen()
         findButtonByTextPrefix("Side to move:")?.text = if (whiteToMove) "Side to move: White" else "Side to move: Black"
